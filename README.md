@@ -12,7 +12,7 @@ Not every attack can be parried. Finding out which ones is part of the fun.
 - **Parrying in the air** bounces you up like a pogo.
 - **Bosses react.** Some attacks get cancelled, some bosses stagger or retreat, and some projectiles fly back at whoever threw them.
 - **Stunnable bosses** build up stun from parries.
-- **Shinobi's Charm**, a new charm that warns you about attacks you can't parry and makes parrying easier. It costs 3 notches and can be found near the entrance of Howling Cliffs.
+- **Shinobi's Charm**, a new charm that warns you about attacks you can't parry and makes parrying easier. It costs 3 notches and can be found bottom of the Howwling Cliffs next to the King's Idol
 
 ## Installation
 
