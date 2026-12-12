@@ -672,7 +672,7 @@ namespace ParryMod
 
         public ParryMod() : base("Parry") { }
 
-        public override string GetVersion() => "1.0.2.0";
+        public override string GetVersion() => "1.0.3.0";
 
         // ---------- Önceden yüklenen nesneler (başka sahnelerden) ----------
         // Pure Vessel'in 2. diken dalgası için üçüncü sondaki void tendril'ler (Dream_Final_Boss sahnesi).
@@ -3854,7 +3854,6 @@ namespace ParryMod
         {
             int gen = ++_markerGen;   // aynı anda iki izleyici çalışmasın (eskisi kendiliğinden durur)
             var done = new System.Collections.Generic.HashSet<GameObject>();
-            var markedXs = new System.Collections.Generic.List<float>();
             float timeout = Time.time + 6f;
             while (_markersWatch && gen == _markerGen && Time.time < timeout)
             {
@@ -3864,12 +3863,7 @@ namespace ParryMod
                     if (g == null || !PlumeWaiting(g)) continue;   // sadece uyarı halindeki (henüz patlamamış) dikenler
                     if (wave1Set != null && wave1Set.Contains(g)) continue; // Strictly isolate waves: ignore leftover Wave 1 plumes.
                     if (!done.Add(g)) continue;
-                    // Deduplicate overlapping center plumes (X < 0.8) so only one marker spawns.
-                    float gx = g.transform.position.x;
-                    bool dup = false;
-                    foreach (float mx in markedXs) if (Mathf.Abs(gx - mx) < 0.8f) { dup = true; break; }
-                    if (dup) continue;
-                    markedXs.Add(gx);
+                    // Ortada üst üste duran iki dikenin ikisine de baloncuk konur: baloncuk, dikenin oyundaki beyaz uyarısını gizleyen şey.
                     GameManager.instance.StartCoroutine(BubbleMarker(g));
                 }
                 yield return null;
