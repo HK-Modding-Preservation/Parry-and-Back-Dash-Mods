@@ -672,7 +672,7 @@ namespace ParryMod
 
         public ParryMod() : base("Parry") { }
 
-        public override string GetVersion() => "1.0.3.0";
+        public override string GetVersion() => "1.0.2.0";
 
         // ---------- Önceden yüklenen nesneler (başka sahnelerden) ----------
         // Pure Vessel'in 2. diken dalgası için üçüncü sondaki void tendril'ler (Dream_Final_Boss sahnesi).
@@ -3710,97 +3710,14 @@ namespace ParryMod
         private struct TendrilPick { public int kind; public float flip; }
         private readonly System.Collections.Generic.Dictionary<GameObject, TendrilPick> _tendrilPicks =
             new System.Collections.Generic.Dictionary<GameObject, TendrilPick>();
-        private float _waveLeanDir = 1f;                 // unified lean direction per wave so adjacent tendrils stay parallel
-        private readonly System.Collections.Generic.Dictionary<int, float> _tendrilLeanCache =
-            new System.Collections.Generic.Dictionary<int, float>();
-        private readonly System.Collections.Generic.Dictionary<int, float> _tendrilBaseCenterCache =
-            new System.Collections.Generic.Dictionary<int, float>();
-        private readonly System.Collections.Generic.Dictionary<int, float> _tendrilDriftCache =
-            new System.Collections.Generic.Dictionary<int, float>();
-        private System.Collections.Generic.List<int> _uprightTendrilKinds;
-
-        // Compute standing-height center offset (baseCenter) and max lateral drift (maxDrift) per tendril prefab.
-        private void EnsureTendrilMetrics(int kind)
-        {
-            if (_tendrilBaseCenterCache.ContainsKey(kind)) return;
-            float baseSum = 0f; int baseCnt = 0;
-            float leanSum = 0f; int leanCnt = 0;
-            float maxDrift = 0f;
-            try
-            {
-                if (kind >= 0 && kind < _tendrilPrefabs.Count)
-                {
-                    tk2dSpriteAnimator an = _tendrilPrefabs[kind].GetComponent<tk2dSpriteAnimator>();
-                    string upClip = "Tendril" + (kind + 1) + " Up";
-                    tk2dSpriteAnimationClip clip = an != null && an.Library != null ? an.Library.GetClipByName(upClip) : null;
-                    if (clip != null && clip.frames != null && clip.frames.Length > 0)
-                    {
-                        var lastFr = clip.frames[clip.frames.Length - 1];
-                        if (lastFr != null && _tendrilShapes.TryGetValue(ShapeKey(lastFr.spriteCollection, lastFr.spriteId), out Vector2[] pts) && pts != null && pts.Length > 0)
-                        {
-                            float mnY = float.MaxValue, mxY = float.MinValue;
-                            foreach (Vector2 q in pts) { if (q.y < mnY) mnY = q.y; if (q.y > mxY) mxY = q.y; }
-                            float h = Mathf.Max(0.01f, mxY - mnY);
-                            float b0 = mnY + h * 0.08f, b1 = mnY + h * 0.35f;
-                            foreach (Vector2 q in pts)
-                            {
-                                if (q.y >= b0 && q.y <= b1) { baseSum += q.x; baseCnt++; }
-                                leanSum += q.x; leanCnt++;
-                            }
-                            float bc = baseCnt > 0 ? baseSum / baseCnt : (leanCnt > 0 ? leanSum / leanCnt : 0f);
-                            float d1 = mnY + h * 0.75f;
-                            foreach (Vector2 q in pts)
-                                if (q.y >= b0 && q.y <= d1) maxDrift = Mathf.Max(maxDrift, Mathf.Abs(q.x - bc));
-                            _tendrilBaseCenterCache[kind] = bc;
-                            _tendrilDriftCache[kind] = maxDrift;
-                            _tendrilLeanCache[kind] = (leanCnt > 0 && Mathf.Abs(leanSum / leanCnt - bc) > 0.02f) ? ((leanSum / leanCnt - bc) >= 0f ? 1f : -1f) : 1f;
-                            return;
-                        }
-                    }
-                }
-            }
-            catch (System.Exception) { }
-            _tendrilBaseCenterCache[kind] = 0f;
-            _tendrilDriftCache[kind] = 0f;
-            _tendrilLeanCache[kind] = 1f;
-        }
-
-        private System.Collections.Generic.List<int> UprightTendrilKinds()
-        {
-            if (_uprightTendrilKinds != null && _uprightTendrilKinds.Count > 0) return _uprightTendrilKinds;
-            var all = new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<int, float>>();
-            for (int i = 0; i < _tendrilPrefabs.Count; i++)
-            {
-                EnsureTendrilMetrics(i);
-                all.Add(new System.Collections.Generic.KeyValuePair<int, float>(i, _tendrilDriftCache[i]));
-            }
-            all.Sort((a, b) => a.Value.CompareTo(b.Value));
-            _uprightTendrilKinds = new System.Collections.Generic.List<int>();
-            if (all.Count > 0)
-            {
-                // Filter out extreme C-curved tendril prefabs so safe corridors remain reliable.
-                int keepCount = Mathf.Max(1, Mathf.Min(all.Count, all.Count >= 4 ? all.Count - 1 : all.Count));
-                float minDrift = Mathf.Max(0.15f, all[0].Value);
-                for (int i = 0; i < all.Count; i++)
-                {
-                    if (i < 3 || (i < keepCount && all[i].Value <= minDrift * 1.45f))
-                        _uprightTendrilKinds.Add(all[i].Key);
-                }
-            }
-            return _uprightTendrilKinds;
-        }
 
         // Her 2. dalga dikeni için hangi tendril'in, hangi yöne dönük çıkacağı (uyarı ile tendril aynı olsun diye önceden seçilir).
         private TendrilPick PickFor(GameObject plume)
         {
             TendrilPick p;
             if (_tendrilPicks.TryGetValue(plume, out p)) return p;
-            var pool = UprightTendrilKinds();
-            p.kind = pool.Count > 0 ? pool[UnityEngine.Random.Range(0, pool.Count)] : UnityEngine.Random.Range(0, Mathf.Max(1, _tendrilPrefabs.Count));
-            EnsureTendrilMetrics(p.kind);
-            // Align flip with the current wave lean direction so adjacent tendrils stay parallel.
-            float naturalSign = _tendrilLeanCache.TryGetValue(p.kind, out float ls) ? ls : 1f;
-            p.flip = naturalSign * _waveLeanDir >= 0f ? 1f : -1f;
+            p.kind = UnityEngine.Random.Range(0, Mathf.Max(1, _tendrilPrefabs.Count));
+            p.flip = UnityEngine.Random.value < 0.5f ? -1f : 1f;
             _tendrilPicks[plume] = p;
             return p;
         }
@@ -3810,7 +3727,6 @@ namespace ParryMod
         {
             k = 1f; pos = plume.transform.position; spanMin = pos.x - 0.5f; spanMax = pos.x + 0.5f; ps = Vector3.zero; ts = Vector3.zero;
             if (_tendrilPrefabs.Count == 0) return false;
-            EnsureTendrilMetrics(pick.kind);
             GameObject prefab = _tendrilPrefabs[pick.kind];
             tk2dSpriteAnimator an = prefab.GetComponent<tk2dSpriteAnimator>();
             string upClip = "Tendril" + (pick.kind + 1) + " Up";
@@ -3822,10 +3738,7 @@ namespace ParryMod
             k = (ts.y > 0.01f && plumeH > 0.01f) ? plumeH / ts.y * TendrilScaleMul : TendrilScaleMul;
             float plumeBottom = plume.transform.position.y + ps.z * Mathf.Abs(plScale.y);
             Vector3 pp = plume.transform.position;
-            // Normalize ground-base center to cancel Abyss sprite pivot offset so every tendril aligns with its grid center.
-            float baseCenter = _tendrilBaseCenterCache.TryGetValue(pick.kind, out float bc) ? bc : 0f;
-            float sx0 = pick.flip * k * TendrilWidthMul;
-            pos = new Vector3(pp.x - baseCenter * sx0, plumeBottom - ts.z * k, pp.z - 0.01f);
+            pos = new Vector3(pp.x, plumeBottom - ts.z * k, pp.z - 0.01f);
 
             // Hasar şeklinin (son kare) zemin hizasındaki genişliği.
             try
@@ -3861,9 +3774,7 @@ namespace ParryMod
                 {
                     // Havuzdan yeni çıkan diken ilk karede eski durumunu gösterebiliyor: uyarı haline geçene kadar her karede bak.
                     if (g == null || !PlumeWaiting(g)) continue;   // sadece uyarı halindeki (henüz patlamamış) dikenler
-                    if (wave1Set != null && wave1Set.Contains(g)) continue; // Strictly isolate waves: ignore leftover Wave 1 plumes.
                     if (!done.Add(g)) continue;
-                    // Ortada üst üste duran iki dikenin ikisine de baloncuk konur: baloncuk, dikenin oyundaki beyaz uyarısını gizleyen şey.
                     GameManager.instance.StartCoroutine(BubbleMarker(g));
                 }
                 yield return null;
@@ -4007,27 +3918,6 @@ namespace ParryMod
             foreach (Collider2D c in plume.GetComponentsInChildren<Collider2D>()) if (c.enabled) c.enabled = false;
         }
 
-        private static System.Reflection.MethodInfo _onColliderCreateMethod;
-        private static bool _onColliderCreateResolved;
-        // Notify ModHooks.OnColliderCreate so hitbox viewers (e.g. DebugMod) auto-register dynamically created PolygonCollider2D.
-        private static void NotifyColliderCreated(GameObject go)
-        {
-            if (go == null) return;
-            try
-            {
-                if (!_onColliderCreateResolved)
-                {
-                    _onColliderCreateResolved = true;
-                    _onColliderCreateMethod = typeof(ModHooks).GetMethod(
-                        "OnColliderCreate",
-                        System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic,
-                        null, new[] { typeof(GameObject) }, null);
-                }
-                if (_onColliderCreateMethod != null) _onColliderCreateMethod.Invoke(null, new object[] { go });
-            }
-            catch (System.Exception) { }
-        }
-
         private IEnumerator TendrilOnPlume(GameObject plume, int index)
         {
             if (plume == null || _tendrilPrefabs.Count == 0) yield break;
@@ -4110,9 +4000,6 @@ namespace ParryMod
             bool inDown = false; float downStart = 0f;
 
             if (an != null) { try { an.Play(upClip); } catch (System.Exception) { } }
-            // Apply initial frame polygon and notify ModHooks.OnColliderCreate so hitbox viewers track live.
-            lastId = UpdateTendrilHitbox(tsp, poly, line, lastId);
-            NotifyColliderCreated(hb);
 
             // Diken geri çekilmeye başlayınca (Plume 3 / End) tendril de geri çekilsin.
             PlayMakerFSM pf = plume.GetComponent<PlayMakerFSM>();
@@ -4133,12 +4020,7 @@ namespace ParryMod
                 }
                 else if (Time.time >= tEnd || (Time.time >= tMin && (an == null || !an.Playing))) break;
 
-                // Zero-alloc mute of original plume colliders via cached colSnap.
-                for (int ci = 0; ci < colSnap.Count; ci++)
-                {
-                    Collider2D cc = colSnap[ci].Key;
-                    if (cc != null && cc.enabled) cc.enabled = false;
-                }
+                MutePlumeColliders(plume);
                 // Hangi hitbox: düz mü, şekilli mi?
                 float straightEnd;
                 if (inDown) straightEnd = downStart + downDur - TendrilStraightEnd;
@@ -4175,11 +4057,7 @@ namespace ParryMod
             {
                 string st = pf != null ? pf.ActiveStateName : "";
                 if (st == "End" || st == "Auto?" || st == "Deactivate" || st == "Recycle") break;
-                for (int ci = 0; ci < colSnap.Count; ci++)
-                {
-                    Collider2D cc = colSnap[ci].Key;
-                    if (cc != null && cc.enabled) cc.enabled = false;
-                }
+                MutePlumeColliders(plume);
                 yield return null;
             }
             foreach (var kv in dmg) if (kv.Key != null) kv.Key.damageDealt = kv.Value;
@@ -4260,8 +4138,6 @@ namespace ParryMod
 
             if (voidMode)
             {
-                // Pick a consistent lean direction for Wave 1.
-                _waveLeanDir = UnityEngine.Random.value < 0.5f ? -1f : 1f;
                 // Oyunun kendi diken çıkışı (Plume Up) hiç olmasın: 1. dalgayı da biz void tendril olarak çıkaracağız.
                 waits = ScaleWaits(m, new[] { "Burst Pause" }, 1f);
                 foreach (var kv in waits) kv.Key.Value = 30f;
@@ -4299,23 +4175,11 @@ namespace ParryMod
                 if (pv == null || m == null) { _holdBurst = false; _pvPunishRunning = false; yield break; }
                 _markersWatch = false;
                 _tendrilsAlive = 0;
-                // Deduplicate overlapping center plumes (PlumeL/PlumeR both start at center) so only one tendril spawns there.
-                var usedX1 = new System.Collections.Generic.List<float>();
                 int n1 = 0;
                 foreach (GameObject g in anticW1)
                 {
                     PlayMakerFSM pf1 = g != null ? g.GetComponent<PlayMakerFSM>() : null;
                     if (pf1 == null) continue;
-                    float gx = g.transform.position.x;
-                    bool isDup = false;
-                    foreach (float ux in usedX1) if (Mathf.Abs(gx - ux) < 0.8f) { isDup = true; break; }
-                    if (isDup)
-                    {
-                        if (_anticWaitOrig.TryGetValue(g, out float owDup)) { SetAnticWait(g, owDup); _anticWaitOrig.Remove(g); }
-                        g.SetActive(false);
-                        continue;
-                    }
-                    usedX1.Add(gx);
                     pf1.SendEvent("PLUMES UP");
                     if (UseVoidTendrils && _tendrilPrefabs.Count > 0) { GameManager.instance.StartCoroutine(TendrilOnPlume(g, n1)); n1++; }
                 }
@@ -4424,8 +4288,6 @@ namespace ParryMod
             vPlumes.Value = plumeStart;
             vL.Value = center - step / 2f;
             vR.Value = center + step / 2f;
-            // Flip lean direction cleanly for Wave 2.
-            _waveLeanDir = -_waveLeanDir;
             m.SetState("Plume Gen");
             // 2. dalganın uyarı yerleri: diken ucu yerine yerden yükselen kara void baloncukları.
             _markersWatch = true;
@@ -4476,34 +4338,9 @@ namespace ParryMod
 
             // 2. dalgayı patlat: aynı "PLUMES UP" olayı. Pure Vessel yere saplanmış pozda kalır.
             var wave2 = new System.Collections.Generic.List<GameObject>();
-            var usedX2 = new System.Collections.Generic.List<float>();
-            // Strictly isolate Wave 2: only fire newly spawned waiting plumes (deduplicated by X < 0.8);
-            // cleanly deactivate any leftover waiting Wave 1 plumes instead of mixing grids.
-            foreach (GameObject g in ActivePlumes())
-            {
-                if (g == null) continue;
-                if (wave1Set.Contains(g))
-                {
-                    if (PlumeWaiting(g))
-                    {
-                        if (_anticWaitOrig.TryGetValue(g, out float owOld)) { SetAnticWait(g, owOld); _anticWaitOrig.Remove(g); }
-                        g.SetActive(false);
-                    }
-                    continue;
-                }
-                if (!PlumeWaiting(g)) continue;
-                float gx = g.transform.position.x;
-                bool isDup = false;
-                foreach (float ux in usedX2) if (Mathf.Abs(gx - ux) < 0.8f) { isDup = true; break; }
-                if (isDup)
-                {
-                    if (_anticWaitOrig.TryGetValue(g, out float owDup2)) { SetAnticWait(g, owDup2); _anticWaitOrig.Remove(g); }
-                    g.SetActive(false);
-                    continue;
-                }
-                usedX2.Add(gx);
-                wave2.Add(g);
-            }
+            // 2. dalga: uyarı halinde bekleyen bütün dikenler. 1. dalgada hiç patlamamış (ör. arena kenarında takılmış)
+            // dikenler de buna dahil; yoksa uyarıları yerde kalıp sonra görünmeden kendi kendine patlıyorlardı.
+            foreach (GameObject g in ActivePlumes()) if (!wave1Set.Contains(g) || PlumeWaiting(g)) wave2.Add(g);
             var st2 = new System.Collections.Generic.Dictionary<string, int>();
             foreach (GameObject g in wave2)
             {
