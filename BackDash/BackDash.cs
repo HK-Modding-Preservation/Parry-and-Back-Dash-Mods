@@ -82,7 +82,7 @@ namespace BackDash
     public class BackDashMod : Mod
     {
         public BackDashMod() : base("Back Dash") { }
-        public override string GetVersion() => "1.0.0.0";
+        public override string GetVersion() => "1.0.1.0";
 
         private bool _backDash;          // şu anki dash geriye mi
 
@@ -128,6 +128,39 @@ namespace BackDash
             if (TurnFrames && self.cState.facingRight != faceBefore && Time.time == _turnTime
                 && self.acceptingInput && !self.controlReqlinquished && !self.cState.dashing)
                 StartTurnFrames(self);
+            WallFacingFix(self);
+        }
+
+        // ---------- Geriye dash'ten sonra duvara tutunma (1.0.1.0) ----------
+        // Geriye dash'te Knight gittiği yöne SIRTI dönük. Arkasındaki duvara tutununca oyun onu duvara doğru
+        // çevirmiyordu (normalde duvara doğru giderek tutunduğun için zaten o yöne bakıyorsun): Knight duvarda ters
+        // duruyor, gövdesi duvarın içinde kalıyordu; sonraki duvar zıplamalarında da öyle devam ediyordu.
+        // Geriye dash'ten sonra yere inene kadar: duvara tutunurken duvarın tersine bakıyorsan duvara doğru çevrilir.
+        private bool _wallFixPending;
+        private static System.Reflection.FieldInfo _wsL, _wsR;
+        private static bool _wsLookedUp;
+
+        private void WallFacingFix(HeroController self)
+        {
+            if (!_wallFixPending) return;
+            try
+            {
+                if (self.cState.onGround && !self.cState.dashing) { _wallFixPending = false; return; }
+                if (!self.cState.wallSliding) return;
+                if (!_wsLookedUp)
+                {
+                    _wsLookedUp = true;
+                    var bf = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;
+                    _wsL = typeof(HeroController).GetField("wallSlidingL", bf);
+                    _wsR = typeof(HeroController).GetField("wallSlidingR", bf);
+                    if (_wsL == null || _wsR == null) Log("Duvar yönü düzeltmesi: oyunda wallSlidingL/R bulunamadı");
+                }
+                bool left = _wsL != null && (bool)_wsL.GetValue(self);
+                bool right = _wsR != null && (bool)_wsR.GetValue(self);
+                if (right && !self.cState.facingRight) self.FaceRight();
+                else if (left && self.cState.facingRight) self.FaceLeft();
+            }
+            catch (Exception e) { _wallFixPending = false; Log("Hata (duvar yönü): " + e.Message); }
         }
 
         // ---------- Dönme geçişi (deneme) ----------
@@ -191,6 +224,7 @@ namespace BackDash
             {
                 // Oyun dash başlarken yön tuşuna göre döndürebiliyor: geriye dash'te baktığın yön değişmesin.
                 if (self.cState.facingRight != faceRight) { if (faceRight) self.FaceRight(); else self.FaceLeft(); }
+                _wallFixPending = true;   // yere inene kadar duvara tutunursa yönü düzeltilir
                 if (ShowBetaEffect) SpawnBetaEffect(self);
                 StartShadeFrames(self);   // gölge ya da normal: hangi çizim gösteriliyorsa ona göre değişir
             }
